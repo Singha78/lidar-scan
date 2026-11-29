@@ -6,8 +6,8 @@
 <title>Visionneuse LiDAR</title>
 <style>
   :root {
-    --bg: #1b1f24; --panel: rgba(28, 32, 38, 0.92); --text: #e8eaed; --muted: #9aa3ad;
-    --accent: #4fb3ff; --line: #2e353d; --measure: #ffd23f;
+    --bg: #1b1f24; --panel: rgba(28, 32, 38, 0.94); --text: #e8eaed; --muted: #9aa3ad;
+    --accent: #4fb3ff; --line: #2e353d; --measure: #ffd23f; --diam: #5ee08a; --scale: #ff8a5c;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
@@ -15,36 +15,42 @@
   #view { position: fixed; inset: 0; }
   #view canvas { display: block; }
   .labels { position: absolute; inset: 0; pointer-events: none; }
-  .mlabel { background: var(--measure); color: #111; font-weight: 600; padding: 2px 7px; border-radius: 6px;
-    font-size: 13px; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
-  aside { position: fixed; top: 16px; left: 16px; width: 300px; max-height: calc(100% - 32px); overflow: auto;
+  .mlabel { color: #111; font-weight: 600; padding: 2px 7px; border-radius: 6px; font-size: 13px;
+    white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  aside { position: fixed; top: 16px; left: 16px; width: 320px; max-height: calc(100% - 32px); overflow: auto;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
     backdrop-filter: blur(8px); }
   h1 { font-size: 17px; margin: 0 0 12px; }
-  .drop { display: block; border: 2px dashed #46515c; border-radius: 10px; padding: 18px 12px; text-align: center;
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 0 6px; }
+  .drop { display: block; border: 2px dashed #46515c; border-radius: 10px; padding: 16px 12px; text-align: center;
     cursor: pointer; color: var(--muted); transition: border-color .15s, color .15s; }
   .drop:hover, body.dragging .drop { border-color: var(--accent); color: var(--text); }
   .drop b { color: var(--text); }
-  #info { margin-top: 14px; }
+  #info { margin-top: 12px; }
   .name { font-weight: 600; margin-bottom: 6px; word-break: break-word; }
-  select { width: 100%; margin: 4px 0 8px; padding: 6px; background: #252b32; color: var(--text);
-    border: 1px solid var(--line); border-radius: 8px; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 8px 0 12px; }
+  select { width: 100%; padding: 6px; background: #252b32; color: var(--text); border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  .row label { color: var(--muted); white-space: nowrap; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 8px 0; }
   dt { color: var(--muted); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btns.three { grid-template-columns: 1fr 1fr 1fr; }
   button { background: #2a323b; color: var(--text); border: 1px solid #3a444f; border-radius: 8px; padding: 7px 8px;
     cursor: pointer; font: inherit; font-size: 13px; }
   button:hover { border-color: var(--accent); }
   button.on { background: var(--measure); color: #111; border-color: var(--measure); font-weight: 600; }
-  .hint { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
-  ol { margin: 10px 0 0; padding-left: 20px; }
+  button.on[data-tool="diameter"] { background: var(--diam); border-color: var(--diam); }
+  button.on[data-tool="scale"] { background: var(--scale); border-color: var(--scale); }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; min-height: 1.4em; }
+  .scaleinfo { color: var(--scale); font-size: 12.5px; margin-top: 6px; }
+  ol { margin: 8px 0 0; padding-left: 20px; }
   ol li { margin: 4px 0; font-variant-numeric: tabular-nums; }
   ol small { color: var(--muted); display: block; }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.45);
     font-size: 16px; z-index: 10; }
-  #loading[hidden], [hidden] { display: none !important; }
-  #empty { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
-  @media (max-width: 600px) { aside { width: auto; right: 16px; max-height: 50%; } }
+  [hidden] { display: none !important; }
+  #empty { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; padding-left: 340px; }
+  @media (max-width: 700px) { aside { width: auto; right: 16px; max-height: 55%; } #empty { padding-left: 0; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -56,35 +62,53 @@
 </head>
 <body>
 <div id="view"></div>
-<div id="empty">Glissez un scan (.zip ou .obj) n'importe où dans la fenêtre</div>
+<div id="empty">Glissez un scan (.zip, .obj, .stl ou .ply) n'importe où dans la fenêtre</div>
 
 <aside>
   <h1>Visionneuse LiDAR</h1>
   <label class="drop">
-    <input type="file" id="file" accept=".zip,.obj,.mtl" multiple hidden>
-    <b>Ouvrir un scan</b><br>glissez le .zip ou le .obj ici<br>ou cliquez pour choisir
+    <input type="file" id="file" accept=".zip,.obj,.mtl,.stl,.ply" multiple hidden>
+    <b>Ouvrir un scan</b><br>glissez .zip / .obj / .stl / .ply ici<br>ou cliquez pour choisir
   </label>
 
   <div id="info" hidden>
     <div class="name" id="name"></div>
     <select id="objSelect" hidden></select>
+    <div class="row">
+      <label for="unitSelect">Unités du fichier</label>
+      <select id="unitSelect">
+        <option value="1">mètres</option>
+        <option value="0.01">centimètres</option>
+        <option value="0.001">millimètres</option>
+      </select>
+    </div>
     <dl>
       <dt>Longueur (X)</dt><dd id="dx"></dd>
       <dt>Profondeur (Z)</dt><dd id="dz"></dd>
       <dt>Hauteur (Y)</dt><dd id="dy"></dd>
-      <dt>Sommets</dt><dd id="nv"></dd>
       <dt>Triangles</dt><dd id="nf"></dd>
     </dl>
+    <div class="scaleinfo" id="scaleInfo" hidden></div>
+
+    <h2>Cotation</h2>
+    <div class="btns three">
+      <button data-tool="distance">📏 Distance</button>
+      <button data-tool="diameter">⌀ Diamètre</button>
+      <button data-tool="scale">⇔ Échelle</button>
+    </div>
+    <p class="hint" id="hint">Choisissez un outil, puis cliquez sur le modèle.</p>
+    <ol id="measures"></ol>
+
+    <h2>Affichage</h2>
     <div class="btns">
-      <button id="measureBtn">📏 Mesurer</button>
-      <button id="clearBtn">Effacer mesures</button>
       <button id="topBtn">Vue de dessus</button>
       <button id="fitBtn">Recentrer</button>
       <button id="colorBtn">Couleurs</button>
       <button id="wireBtn">Fil de fer</button>
+      <button id="clearBtn">Effacer cotes</button>
+      <button id="exportBtn">Exporter STL (mm)</button>
     </div>
-    <p class="hint" id="hint">Clic gauche + glisser : tourner · Clic droit : déplacer · Molette : zoom</p>
-    <ol id="measures"></ol>
+    <p class="hint">Clic gauche + glisser : tourner · Clic droit : déplacer · Molette : zoom · Échap : annuler</p>
   </div>
 </aside>
 <div id="loading" hidden>Chargement du modèle…</div>
@@ -94,10 +118,20 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
+import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 
 const $ = (id) => document.getElementById(id);
-const fmt = (v) => v.toFixed(2).replace('.', ',') + ' m';
+
+// ---------- Unités d'affichage : mm pour les objets, m pour les pièces ----------
+let displayMM = false;
+function fmt(meters) {
+  return displayMM
+    ? (meters * 1000).toFixed(1).replace('.', ',') + ' mm'
+    : meters.toFixed(3).replace('.', ',') + ' m';
+}
 
 // ---------- Scène ----------
 const view = $('view');
@@ -110,14 +144,16 @@ view.appendChild(labelRenderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1b1f24);
-const camera = new THREE.PerspectiveCamera(55, 1, 0.01, 1000);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.001, 1000);
 camera.position.set(6, 5, 6);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f45, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-sun.position.set(4, 10, 6);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f45, 1.5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.3);
 scene.add(sun);
+scene.add(camera);
+const headlight = new THREE.DirectionalLight(0xffffff, 0.6);
+camera.add(headlight);
 const measureGroup = new THREE.Group();
 scene.add(measureGroup);
 
@@ -138,46 +174,52 @@ renderer.setAnimationLoop(() => {
 
 // ---------- État ----------
 let model = null, grid = null, box = null;
+let sources = {}, mtlText = null, currentName = null;
 let hasMtl = false, colorModes = [], colorIndex = 0, wireframe = false;
-let objSources = {}, mtlText = null;
+let scaleFactor = 1;
 const mats = {
-  height: new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true, roughness: 0.9 }),
-  grey: new THREE.MeshStandardMaterial({ color: 0xd4d4d0, side: THREE.DoubleSide, flatShading: true, roughness: 0.9 }),
+  height: new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true, roughness: 0.85 }),
+  grey: new THREE.MeshStandardMaterial({ color: 0xd4d4d0, side: THREE.DoubleSide, flatShading: true, roughness: 0.6, metalness: 0.1 }),
 };
 const modeNames = { height: 'Couleurs : hauteur', grey: 'Couleurs : gris', original: 'Couleurs : origine' };
 
 // ---------- Chargement ----------
+const ext = (n) => n.toLowerCase().split('.').pop();
+
 async function handleFiles(fileList) {
   const files = [...fileList];
   if (!files.length) return;
   $('loading').hidden = false;
   try {
-    objSources = {}; mtlText = null;
-    let title = files[0].name;
+    sources = {}; mtlText = null;
     for (const f of files) {
-      const lower = f.name.toLowerCase();
-      if (lower.endsWith('.zip')) {
+      const e = ext(f.name);
+      if (e === 'zip') {
         const zip = await JSZip.loadAsync(f);
         for (const entry of Object.values(zip.files)) {
-          const n = entry.name.toLowerCase();
           if (entry.dir) continue;
-          if (n.endsWith('.obj')) objSources[entry.name.split('/').pop()] = () => entry.async('string');
-          else if (n.endsWith('.mtl')) mtlText = await entry.async('string');
+          const base = entry.name.split('/').pop();
+          const ee = ext(base);
+          if (ee === 'obj') sources[base] = { type: 'obj', get: () => entry.async('string') };
+          else if (ee === 'stl' || ee === 'ply') sources[base] = { type: ee, get: () => entry.async('arraybuffer') };
+          else if (ee === 'mtl') mtlText = await entry.async('string');
         }
-      } else if (lower.endsWith('.obj')) {
-        objSources[f.name] = () => f.text();
-      } else if (lower.endsWith('.mtl')) {
+      } else if (e === 'obj') {
+        sources[f.name] = { type: 'obj', get: () => f.text() };
+      } else if (e === 'stl' || e === 'ply') {
+        sources[f.name] = { type: e, get: () => f.arrayBuffer() };
+      } else if (e === 'mtl') {
         mtlText = await f.text();
       }
     }
-    const names = Object.keys(objSources);
-    if (!names.length) { alert('Aucun fichier .obj trouvé.'); return; }
+    const names = Object.keys(sources);
+    if (!names.length) { alert('Aucun modèle (.obj, .stl, .ply) trouvé.'); return; }
     names.sort((a, b) => rank(a) - rank(b));
     const sel = $('objSelect');
     sel.innerHTML = names.map((n) => `<option>${n}</option>`).join('');
     sel.hidden = names.length < 2;
-    $('name').textContent = title.replace(/\.(zip|obj)$/i, '').replace(/_/g, ' ');
-    await loadObj(names[0]);
+    $('name').textContent = files[0].name.replace(/\.(zip|obj|stl|ply)$/i, '').replace(/_/g, ' ');
+    await loadModel(names[0], true);
   } catch (err) {
     console.error(err);
     alert('Impossible de lire ce fichier : ' + err.message);
@@ -185,78 +227,128 @@ async function handleFiles(fileList) {
     $('loading').hidden = true;
   }
 }
-function rank(n) { return n === 'modele_3d.obj' ? 0 : n === 'maillage.obj' ? 1 : 2; }
+function rank(n) {
+  const order = ['modele_mm.obj', 'modele_3d.obj', 'maillage.obj', 'modele_mm.stl'];
+  const i = order.indexOf(n);
+  return i >= 0 ? i : (ext(n) === 'obj' ? 10 : 20);
+}
 
-async function loadObj(name) {
+function guessUnit(name, rawMaxExtent) {
+  if (/_mm\b|_mm\./i.test(name)) return 0.001;
+  if (ext(name) === 'stl') return rawMaxExtent > 5 ? 0.001 : 1;
+  if (rawMaxExtent > 30) return 0.001;
+  return 1;
+}
+
+async function loadModel(name, autoUnit) {
   $('loading').hidden = false;
   await new Promise((r) => setTimeout(r, 30));
-  const text = await objSources[name]();
+  currentName = name;
+  const src = sources[name];
+  const data = await src.get();
+
   if (model) {
     scene.remove(model);
     model.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
   }
   clearMeasures();
+  scaleFactor = 1;
+  $('scaleInfo').hidden = true;
 
-  const loader = new OBJLoader();
   hasMtl = false;
-  if (mtlText && name !== 'maillage.obj' && name !== 'maillage_brut.obj') {
-    const materials = new MTLLoader().parse(mtlText, '');
-    materials.preload();
-    loader.setMaterials(materials);
-    hasMtl = true;
+  if (src.type === 'obj') {
+    const loader = new OBJLoader();
+    if (mtlText && !/maillage|_mm/i.test(name)) {
+      const materials = new MTLLoader().parse(mtlText, '');
+      materials.preload();
+      loader.setMaterials(materials);
+      hasMtl = true;
+    }
+    model = loader.parse(data);
+    model.traverse((o) => { if (o.isMesh) o.userData.original = o.material; });
+  } else {
+    const geometry = src.type === 'stl' ? new STLLoader().parse(data) : new PLYLoader().parse(data);
+    if (src.type === 'stl') geometry.rotateX(-Math.PI / 2); // STL : Z vers le haut -> Y vers le haut
+    model = new THREE.Group();
+    const mesh = new THREE.Mesh(geometry, mats.grey);
+    if (geometry.getAttribute('color')) {
+      // PLY coloré (ex. OpenMVS) : on garde ses couleurs réelles
+      mesh.userData.original = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
+      model.userData.keepColors = true;
+      hasMtl = true;
+    }
+    model.add(mesh);
   }
-  model = loader.parse(text);
+
+  // Unités -> mètres
+  const raw = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+  let unit = parseFloat($('unitSelect').value);
+  if (autoUnit) {
+    unit = guessUnit(name, Math.max(raw.x, raw.y, raw.z));
+    $('unitSelect').value = String(unit);
+  }
+  model.traverse((o) => { if (o.isMesh) o.geometry.scale(unit, unit, unit); });
+
+  prepareModel();
+  scene.add(model);
+  colorModes = model.userData.keepColors ? ['original', 'grey']
+    : hasMtl ? ['original', 'height', 'grey'] : ['grey', 'height'];
+  colorIndex = 0;
+  applyMaterials();
+  fit();
+  $('info').hidden = false;
+  $('empty').hidden = true;
+  $('loading').hidden = true;
+}
+
+/// Recalcule boîte, couleurs de hauteur, grille et cotes globales (après chargement ou mise à l'échelle).
+function prepareModel() {
   box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
-  let nv = 0, nf = 0;
+  displayMM = Math.max(size.x, size.y, size.z) < 2;
+  let nf = 0;
   model.traverse((o) => {
     if (!o.isMesh) return;
     const g = o.geometry;
     g.computeVertexNormals();
+    g.computeBoundingBox(); g.computeBoundingSphere();
     const pos = g.attributes.position;
-    nf += pos.count / 3;
-    const colors = new Float32Array(pos.count * 3);
-    const c = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const t = size.y > 0 ? (pos.getY(i) - box.min.y) / size.y : 0;
-      c.setHSL(0.62 - 0.62 * t, 0.6, 0.55);
-      colors.set([c.r, c.g, c.b], i * 3);
+    nf += g.index ? g.index.count / 3 : pos.count / 3;
+    if (!model.userData.keepColors) {
+      const colors = new Float32Array(pos.count * 3);
+      const c = new THREE.Color();
+      for (let i = 0; i < pos.count; i++) {
+        const t = size.y > 0 ? (pos.getY(i) - box.min.y) / size.y : 0;
+        c.setHSL(0.62 - 0.62 * t, 0.6, 0.55);
+        colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    const orig = Array.isArray(o.material) ? o.material : [o.material];
-    orig.forEach((m) => { m.side = THREE.DoubleSide; });
-    o.userData.original = o.material;
+    const orig = o.userData.original;
+    (Array.isArray(orig) ? orig : orig ? [orig] : []).forEach((m) => { m.side = THREE.DoubleSide; });
   });
-  nv = (text.match(/^v /gm) || []).length;
-  scene.add(model);
-
-  colorModes = hasMtl ? ['original', 'height', 'grey'] : ['height', 'grey'];
-  colorIndex = 0;
-  applyMaterials();
 
   if (grid) scene.remove(grid);
-  const span = Math.ceil(Math.max(size.x, size.z) + 2);
-  grid = new THREE.GridHelper(span, span, 0x4a5560, 0x30373f);
+  const maxXZ = Math.max(size.x, size.z);
+  const step = maxXZ < 0.5 ? 0.01 : maxXZ < 3 ? 0.1 : 1;
+  const span = Math.ceil((maxXZ * 1.6) / step) * step;
+  grid = new THREE.GridHelper(span, Math.min(Math.round(span / step), 400), 0x4a5560, 0x30373f);
   const center = box.getCenter(new THREE.Vector3());
-  grid.position.set(center.x, box.min.y - 0.005, center.z);
+  grid.position.set(center.x, box.min.y - size.y * 0.002, center.z);
   scene.add(grid);
 
   $('dx').textContent = fmt(size.x);
   $('dz').textContent = fmt(size.z);
   $('dy').textContent = fmt(size.y);
-  $('nv').textContent = nv.toLocaleString('fr-FR');
   $('nf').textContent = Math.round(nf).toLocaleString('fr-FR');
-  $('info').hidden = false;
-  $('empty').hidden = true;
-  fit();
-  $('loading').hidden = true;
+  sun.position.copy(center).add(new THREE.Vector3(size.x, size.y * 4 + 1, size.z * 2));
 }
 
 function applyMaterials() {
   const mode = colorModes[colorIndex];
   model.traverse((o) => {
     if (!o.isMesh) return;
-    o.material = mode === 'original' ? o.userData.original : mats[mode];
+    o.material = mode === 'original' && o.userData.original ? o.userData.original : mats[mode === 'original' ? 'grey' : mode];
     const list = Array.isArray(o.material) ? o.material : [o.material];
     list.forEach((m) => { m.wireframe = wireframe; });
   });
@@ -267,9 +359,9 @@ function fit() {
   if (!box) return;
   const center = box.getCenter(new THREE.Vector3());
   const radius = box.getSize(new THREE.Vector3()).length() / 2;
-  const dist = radius / Math.sin((camera.fov * Math.PI) / 360) * 0.9;
+  const dist = radius / Math.sin((camera.fov * Math.PI) / 360) * 0.95;
   camera.position.copy(center).add(new THREE.Vector3(0.75, 0.7, 1).normalize().multiplyScalar(dist));
-  camera.near = dist / 1000; camera.far = dist * 20; camera.updateProjectionMatrix();
+  camera.near = dist / 2000; camera.far = dist * 50; camera.updateProjectionMatrix();
   controls.target.copy(center);
 }
 
@@ -278,23 +370,52 @@ function topView() {
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
   const dist = Math.max(size.x, size.z) / (2 * Math.tan((camera.fov * Math.PI) / 360)) * 1.15 + size.y;
-  camera.position.set(center.x, center.y + dist, center.z + 0.0001);
+  camera.position.set(center.x, center.y + dist, center.z + dist * 1e-4);
   controls.target.copy(center);
 }
 
-// ---------- Mesures ----------
-let measuring = false, pending = null, downAt = null, count = 0;
+// ---------- Outils de cotation ----------
+let tool = null, pending = [], downAt = null, count = 0;
 const raycaster = new THREE.Raycaster();
-const lineMat = new THREE.LineBasicMaterial({ color: 0xffd23f, depthTest: false });
-const dotMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false });
+const colors = { distance: 0xffd23f, diameter: 0x5ee08a, scale: 0xff8a5c };
+const cssColors = { distance: '#ffd23f', diameter: '#5ee08a', scale: '#ff8a5c' };
+const needed = { distance: 2, diameter: 3, scale: 2 };
+const hints = {
+  distance: ['Cliquez le 1ᵉʳ point.', 'Cliquez le 2ᵉ point.'],
+  diameter: ['Cliquez 3 points sur le bord du trou / cylindre (1/3).', 'Point 2/3 sur le même bord.', 'Point 3/3 sur le même bord.'],
+  scale: ['Échelle : cliquez le 1ᵉʳ repère de la mire (ou d\'une cote connue).', 'Cliquez le 2ᵉ repère.'],
+};
 
-function markerRadius() { return box ? box.getSize(new THREE.Vector3()).length() * 0.004 : 0.02; }
-function addDot(p) {
-  const s = new THREE.Mesh(new THREE.SphereGeometry(markerRadius(), 16, 12), dotMat);
+function markerRadius() { return box ? box.getSize(new THREE.Vector3()).length() * 0.003 : 0.01; }
+function dot(p, color) {
+  const s = new THREE.Mesh(new THREE.SphereGeometry(markerRadius(), 16, 12),
+    new THREE.MeshBasicMaterial({ color, depthTest: false }));
   s.position.copy(p); s.renderOrder = 10;
   measureGroup.add(s);
   return s;
 }
+function line(points, color, loop = false) {
+  const g = new THREE.BufferGeometry().setFromPoints(points);
+  const l = loop ? new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color, depthTest: false }))
+                 : new THREE.Line(g, new THREE.LineBasicMaterial({ color, depthTest: false }));
+  l.renderOrder = 9;
+  measureGroup.add(l);
+}
+function label(text, at, css) {
+  const el = document.createElement('div');
+  el.className = 'mlabel';
+  el.style.background = css;
+  el.textContent = text;
+  const o = new CSS2DObject(el);
+  o.position.copy(at);
+  measureGroup.add(o);
+}
+function listItem(html) {
+  const li = document.createElement('li');
+  li.innerHTML = html;
+  $('measures').appendChild(li);
+}
+
 function pick(e) {
   const r = renderer.domElement.getBoundingClientRect();
   const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -302,46 +423,83 @@ function pick(e) {
   const hit = raycaster.intersectObject(model, true)[0];
   return hit ? hit.point.clone() : null;
 }
+
 renderer.domElement.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
 renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!measuring || !model || !downAt || e.button !== 0) return;
+  if (!tool || !model || !downAt || e.button !== 0) return;
   if (Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
   const p = pick(e);
   if (!p) return;
-  if (!pending) {
-    pending = { point: p, dot: addDot(p) };
-    $('hint').textContent = 'Cliquez le 2ᵉ point (Échap pour annuler).';
-  } else {
-    addMeasure(pending.point, p);
-    pending = null;
-    $('hint').textContent = 'Cliquez le 1ᵉʳ point de la mesure suivante.';
+  pending.push({ p, marker: dot(p, colors[tool]) });
+  if (pending.length < needed[tool]) {
+    $('hint').textContent = hints[tool][pending.length];
+    return;
   }
-});
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && pending) {
-    measureGroup.remove(pending.dot); pending = null;
-    $('hint').textContent = 'Cliquez le 1ᵉʳ point.';
-  }
+  const pts = pending.map((x) => x.p);
+  pending = [];
+  if (tool === 'distance') addDistance(pts[0], pts[1]);
+  else if (tool === 'diameter') addDiameter(pts[0], pts[1], pts[2]);
+  else if (tool === 'scale') applyScale(pts[0], pts[1]);
+  if (tool) $('hint').textContent = hints[tool][0];
 });
 
-function addMeasure(a, b) {
+function cancelPending() {
+  for (const x of pending) measureGroup.remove(x.marker);
+  pending = [];
+  if (tool) $('hint').textContent = hints[tool][0];
+}
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancelPending(); });
+
+function addDistance(a, b) {
   count++;
-  addDot(b);
-  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), lineMat);
-  line.renderOrder = 9;
-  measureGroup.add(line);
+  line([a, b], colors.distance);
   const d = a.distanceTo(b);
-  const horiz = Math.hypot(b.x - a.x, b.z - a.z);
-  const vert = Math.abs(b.y - a.y);
-  const el = document.createElement('div');
-  el.className = 'mlabel';
-  el.textContent = `${count} · ${fmt(d)}`;
-  const label = new CSS2DObject(el);
-  label.position.copy(a).add(b).multiplyScalar(0.5);
-  measureGroup.add(label);
-  const li = document.createElement('li');
-  li.innerHTML = `<b>${fmt(d)}</b><small>horizontal ${fmt(horiz)} · vertical ${fmt(vert)}</small>`;
-  $('measures').appendChild(li);
+  label(`${count} · ${fmt(d)}`, a.clone().add(b).multiplyScalar(0.5), cssColors.distance);
+  const dx = Math.abs(b.x - a.x), dy = Math.abs(b.y - a.y), dz = Math.abs(b.z - a.z);
+  listItem(`<b>${count}. ${fmt(d)}</b><small>ΔX ${fmt(dx)} · ΔY ${fmt(dy)} · ΔZ ${fmt(dz)}</small>`);
+}
+
+function addDiameter(a, b, c) {
+  const ab = b.clone().sub(a), ac = c.clone().sub(a);
+  const n = ab.clone().cross(ac);
+  const n2 = n.lengthSq();
+  if (n2 < 1e-14) { alert('Les 3 points sont alignés : choisissez-les répartis sur le bord.'); return; }
+  const center = a.clone().add(
+    n.clone().cross(ab).multiplyScalar(ac.lengthSq())
+      .add(ac.clone().cross(n).multiplyScalar(ab.lengthSq()))
+      .divideScalar(2 * n2));
+  const r = center.distanceTo(a);
+  count++;
+  // cercle
+  const u = a.clone().sub(center).normalize();
+  const w = n.clone().normalize().cross(u);
+  const circle = [];
+  for (let i = 0; i < 96; i++) {
+    const t = (i / 96) * Math.PI * 2;
+    circle.push(center.clone().add(u.clone().multiplyScalar(Math.cos(t) * r)).add(w.clone().multiplyScalar(Math.sin(t) * r)));
+  }
+  line(circle, colors.diameter, true);
+  dot(center, colors.diameter);
+  label(`${count} · ⌀ ${fmt(2 * r)}`, center, cssColors.diameter);
+  listItem(`<b>${count}. ⌀ ${fmt(2 * r)}</b><small>rayon ${fmt(r)} · centre (${fmt(center.x)}, ${fmt(center.y)}, ${fmt(center.z)})</small>`);
+}
+
+function applyScale(a, b) {
+  const measured = a.distanceTo(b);
+  const proposal = (measured * 1000).toFixed(1);
+  const answer = prompt(`Distance mesurée sur le modèle : ${proposal} mm.\nDistance RÉELLE entre ces 2 points, en mm (ex. 100 pour la mire) :`, proposal);
+  if (answer === null) { clearMeasures(); return; }
+  const real = parseFloat(answer.replace(',', '.')) / 1000;
+  if (!(real > 0) || measured <= 0) { alert('Valeur invalide.'); clearMeasures(); return; }
+  const f = real / measured;
+  model.traverse((o) => { if (o.isMesh) o.geometry.scale(f, f, f); });
+  scaleFactor *= f;
+  clearMeasures();
+  prepareModel();
+  fit();
+  $('scaleInfo').hidden = false;
+  $('scaleInfo').textContent = `Échelle corrigée : × ${scaleFactor.toFixed(5).replace('.', ',')} (référence ${answer} mm). Vérifiez avec une 2ᵉ cote connue.`;
+  setTool(null);
 }
 
 function clearMeasures() {
@@ -349,29 +507,49 @@ function clearMeasures() {
     measureGroup.remove(child);
     if (child.element) child.element.remove();
   }
-  pending = null; count = 0;
+  pending = []; count = 0;
   $('measures').innerHTML = '';
 }
 
+function setTool(t) {
+  cancelPending();
+  tool = tool === t ? null : t;
+  document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
+  $('hint').textContent = tool ? hints[tool][0] : 'Choisissez un outil, puis cliquez sur le modèle.';
+}
+
+// ---------- Export STL (mm, Z vers le haut) ----------
+function exportSTL() {
+  if (!model) return;
+  const holder = new THREE.Group();
+  const clone = model.clone(true);
+  holder.add(clone);
+  holder.rotation.x = Math.PI / 2;   // Y vers le haut -> Z vers le haut
+  holder.scale.setScalar(1000);      // m -> mm
+  holder.updateMatrixWorld(true);
+  const data = new STLExporter().parse(holder, { binary: true });
+  const blob = new Blob([data], { type: 'application/octet-stream' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (currentName || 'modele').replace(/\.[^.]+$/, '') + '_echelle_mm.stl';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 // ---------- Interface ----------
-$('measureBtn').onclick = () => {
-  measuring = !measuring;
-  $('measureBtn').classList.toggle('on', measuring);
-  $('hint').textContent = measuring
-    ? 'Cliquez le 1ᵉʳ point sur le modèle, puis le 2ᵉ.'
-    : 'Clic gauche + glisser : tourner · Clic droit : déplacer · Molette : zoom';
-  if (!measuring && pending) { measureGroup.remove(pending.dot); pending = null; }
-};
+document.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = () => setTool(b.dataset.tool); });
 $('clearBtn').onclick = clearMeasures;
 $('fitBtn').onclick = fit;
 $('topBtn').onclick = topView;
+$('exportBtn').onclick = exportSTL;
 $('colorBtn').onclick = () => { colorIndex = (colorIndex + 1) % colorModes.length; applyMaterials(); };
 $('wireBtn').onclick = () => {
   wireframe = !wireframe;
   $('wireBtn').classList.toggle('on', wireframe);
   applyMaterials();
 };
-$('objSelect').onchange = (e) => loadObj(e.target.value);
+$('objSelect').onchange = (e) => loadModel(e.target.value, true);
+$('unitSelect').onchange = () => { if (currentName) loadModel(currentName, false); };
 $('file').onchange = (e) => handleFiles(e.target.files);
 
 let dragDepth = 0;

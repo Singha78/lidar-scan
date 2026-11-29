@@ -1,5 +1,6 @@
 import SwiftUI
 import RoomPlan
+import RealityKit
 
 struct ContentView: View {
     @EnvironmentObject private var store: ScanStore
@@ -9,6 +10,7 @@ struct ContentView: View {
     @State private var path = NavigationPath()
     @State private var showRoomCapture = false
     @State private var showMeshCapture = false
+    @State private var showObjectCapture = false
 
     private let roomSupported = RoomCaptureSession.isSupported
     private let meshSupported = MeshScanModel.isSupported
@@ -34,6 +36,15 @@ struct ContentView: View {
                             icon: "square.stack.3d.up")
                     }
                     .disabled(!meshSupported)
+
+                    Button {
+                        showObjectCapture = true
+                    } label: {
+                        row(title: "Scanner un objet (haute précision)",
+                            subtitle: "Pièce mécanique, auto… photogrammétrie guidée, export STL en mm",
+                            icon: "gearshape.2")
+                    }
+                    .disabled(!ObjectCaptureSession.isSupported)
 
                     if !roomSupported {
                         Text("Cet appareil n'a pas de capteur LiDAR compatible (iPhone 12 Pro ou plus récent, modèles Pro uniquement, ou iPad Pro).")
@@ -104,6 +115,10 @@ struct ContentView: View {
                 MeshCaptureScreen { item in path.append(item) }
                     .environmentObject(store)
             }
+            .fullScreenCover(isPresented: $showObjectCapture) {
+                ObjectCaptureScreen { item in path.append(item) }
+                    .environmentObject(store)
+            }
         }
         .onChange(of: server.isRunning) { _, running in
             UIApplication.shared.isIdleTimerDisabled = running
@@ -149,6 +164,15 @@ struct ScanRow: View {
             } else if let m = scan.info.mesh {
                 Text("Maillage · \(m.vertexCount.formatted()) sommets")
                     .font(.caption)
+            } else if let o = scan.info.object {
+                if let s = o.sizeMM, s.count == 3 {
+                    Text("Objet · \(Fmt.num(s[0], 0)) × \(Fmt.num(s[2], 0)) × \(Fmt.num(s[1], 0)) mm")
+                        .font(.caption.monospacedDigit())
+                } else {
+                    Text("Objet · \(o.photoCount) photos · modèle à calculer")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
         }
     }

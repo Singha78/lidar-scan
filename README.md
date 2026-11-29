@@ -4,12 +4,32 @@ Application iPhone (SwiftUI + Apple RoomPlan + ARKit) qui utilise le capteur **L
 
 ## Ce que fait l'application
 
-**Deux modes de scan :**
+**Trois modes de scan :**
 
-| Mode | Technologie | Résultat |
-|---|---|---|
-| **Scanner une pièce** | Apple RoomPlan | Murs, portes, fenêtres, ouvertures et mobilier reconnus, avec toutes les cotes |
-| **Scanner un maillage 3D** | ARKit Scene Reconstruction | Maillage brut de tout l'environnement (objets, recoins…) |
+| Mode | Technologie | Résultat | Précision typique |
+|---|---|---|---|
+| **Scanner une pièce** | Apple RoomPlan | Murs, portes, fenêtres, ouvertures et mobilier, avec toutes les cotes | 1 à 3 cm |
+| **Scanner un maillage 3D** | ARKit Scene Reconstruction | Maillage brut de tout l'environnement | 2 à 5 cm |
+| **Scanner un objet (haute précision)** | Apple Object Capture (photogrammétrie + LiDAR pour l'échelle) | Pièce mécanique / objet : STL et OBJ en **mm**, USDZ texturé | ~1 mm sur iPhone, mieux sur PC |
+
+## Scan d'objet haute précision (pièce automobile, mécanique…)
+
+1. **Préparez** : matifiez la pièce (spray de scan AESUB, ou talc), lumière douce et forte, support mat et texturé.
+   Imprimez [PC/mire_echelle.html](PC/mire_echelle.html) **à 100 %** et posez-la à côté de l'objet.
+2. **Scannez** dans l'app (« Scanner un objet ») : 3 passes (basse ≈ 15°, moyenne ≈ 45°, plongeante ≈ 70°),
+   puis retournez l'objet si le dessous compte. Visez 100 à 200 photos. L'app guide en direct (trop près, trop vite…).
+3. **Résultat iPhone** : `modele_mm.stl` (Z vers le haut, pour Fusion 360 / FreeCAD / impression 3D),
+   `modele_mm.obj`, `modele.usdz` texturé. À l'échelle réelle grâce au LiDAR.
+4. **Plus précis sur PC** : dans la fiche du scan, « Préparer les photos JPEG pour le PC », téléchargez
+   `Photos_JPEG` (Wi-Fi), puis **glissez le .zip sur [PC/reconstruire.bat](PC/reconstruire.bat)**.
+   Le script enchaîne COLMAP + OpenMVS (gratuits, **fonctionnent sans carte NVIDIA**). Au premier lancement,
+   il indique où télécharger et extraire ces deux outils (dossier `PC/outils/`).
+5. **Coter** dans [PC/visionneuse.html](PC/visionneuse.html) :
+   - **Échelle** : cliquez les centres de T1 et T2 de la mire, saisissez 150 → le modèle PC est remis à l'échelle exacte ;
+   - **Distance** (avec ΔX/ΔY/ΔZ) et **Diamètre** (3 points sur le bord d'un trou ou d'un cylindre) ;
+   - **Exporter STL (mm)** pour la CAO.
+
+> Vérifiez toujours une cote connue au pied à coulisse : c'est elle qui donne la précision réelle obtenue.
 
 **Fichiers produits pour chaque pièce** (dossier `Scans/<date>_<nom>/`) :
 

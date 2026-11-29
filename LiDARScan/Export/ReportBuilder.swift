@@ -71,7 +71,12 @@ enum ReportBuilder {
 
     static func describe(file: String) -> String {
         switch (file as NSString).pathExtension.lowercased() {
-        case "obj": return file.hasPrefix("maillage") ? "maillage brut LiDAR (Blender, MeshLab, CloudCompare)" : "modèle 3D (Blender, SketchUp, Fusion 360, Visionneuse 3D)"
+        case "obj":
+            if file.hasPrefix("maillage") { return "maillage brut LiDAR (Blender, MeshLab, CloudCompare)" }
+            if file.contains("_mm") { return "modèle 3D en mm, Y vers le haut (Blender, MeshLab, CloudCompare)" }
+            return "modèle 3D (Blender, SketchUp, Fusion 360, Visionneuse 3D)"
+        case "stl": return "modèle 3D en mm, Z vers le haut (Fusion 360, FreeCAD, impression 3D)"
+        case "txt": return "mode d'emploi pour le PC"
         case "mtl": return "couleurs du modèle OBJ (à garder à côté du .obj)"
         case "usdz": return "modèle 3D Apple / Blender"
         case "dxf": return file.hasPrefix("plan") ? "plan 2D coté en mm (AutoCAD, LibreCAD, FreeCAD)" : "modèle 3D en mm (AutoCAD, BricsCAD)"

@@ -114,10 +114,20 @@ final class WebServer: ObservableObject {
         case "f" where comps.count == 3:
             let url = ScanStore.rootURL.appendingPathComponent(comps[1]).appendingPathComponent(comps[2])
             serveFile(c, url: url, headOnly: headOnly)
-        case "zip" where comps.count == 2:
-            let folder = ScanStore.rootURL.appendingPathComponent(comps[1], isDirectory: true)
-            guard FileManager.default.fileExists(atPath: folder.path),
-                  let zip = try? Zipper.zip(folder: folder) else {
+        case "zip" where comps.count == 2 || comps.count == 3:
+            let scanFolder = ScanStore.rootURL.appendingPathComponent(comps[1], isDirectory: true)
+            var zipURL: URL?
+            if comps.count == 2 {
+                if FileManager.default.fileExists(atPath: scanFolder.path) {
+                    zipURL = try? Zipper.zipTopLevel(folder: scanFolder)
+                }
+            } else {
+                let sub = scanFolder.appendingPathComponent(comps[2], isDirectory: true)
+                if FileManager.default.fileExists(atPath: sub.path) {
+                    zipURL = try? Zipper.zip(folder: sub, name: comps[1] + "_" + comps[2])
+                }
+            }
+            guard let zip = zipURL else {
                 notFound(c); return
             }
             serveFile(c, url: zip, headOnly: headOnly, forceDownload: true)
@@ -191,10 +201,23 @@ final class WebServer: ObservableObject {
                 details = bits.joined(separator: " · ")
             } else if let m = scan.info.mesh {
                 details = "Maillage : \(m.vertexCount) sommets"
+            } else if let o = scan.info.object {
+                if let s = o.sizeMM, s.count == 3 {
+                    details = "Objet \(Fmt.mm(s[0])) × \(Fmt.mm(s[2])) × \(Fmt.mm(s[1])) (H) · \(o.photoCount) photos"
+                } else {
+                    details = "Objet · \(o.photoCount) photos (modèle non calculé)"
+                }
             }
             body += "<section><h2>\(e(scan.info.name))</h2>"
             body += "<p class=meta>\(e(Fmt.date.string(from: scan.info.date))) — \(e(details))</p>"
-            body += "<p class=actions><a class=btn href=\"/zip/\(id)\">⬇︎ Tout télécharger (.zip)</a>"
+            body += "<p class=actions><a class=btn href=\"/zip/\(id)\">⬇︎ Modèles et cotes (.zip)</a>"
+            for sub in ScanStore.subfolders(in: scan.folder) {
+                let st = ScanStore.stats(of: sub)
+                let sn = sub.lastPathComponent
+                let sid = sn.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sn
+                let size = ByteCountFormatter.string(fromByteCount: st.bytes, countStyle: .file)
+                body += " <a class=btn2 href=\"/zip/\(id)/\(sid)\">⬇︎ \(e(sn)) (\(st.count) fichiers, \(size))</a>"
+            }
             if files.contains(where: { $0.lastPathComponent == "rapport.html" }) {
                 body += " <a class=btn2 href=\"/f/\(id)/rapport.html\" target=_blank>Voir le rapport coté</a>"
             }
@@ -221,7 +244,7 @@ final class WebServer: ObservableObject {
         a{color:#1f6fb0}
         </style></head><body><main>
         <h1>LiDAR Scan</h1>
-        <p>Gardez l'application ouverte sur l'iPhone pendant le transfert.</p>
+        <p>Gardez l'application ouverte sur l'iPhone pendant le transfert. Les dossiers de photos sont volumineux : leur préparation peut prendre une minute.</p>
         \(body)
         </main></body></html>
         """

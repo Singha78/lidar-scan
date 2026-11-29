@@ -66,21 +66,53 @@ final class ScanStore: ObservableObject {
         try data.write(to: folder.appendingPathComponent("info.json"), options: .atomic)
     }
 
+    /// Fichiers (hors sous-dossiers) d'un scan.
     static func files(in folder: URL) -> [URL] {
         let urls = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey], options: [.skipsHiddenFiles])) ?? []
+        return urls
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Sous-dossiers d'un scan (ex. Photos, Photos_JPEG).
+    static func subfolders(in folder: URL) -> [URL] {
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        return urls
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Nombre de fichiers et taille totale d'un dossier.
+    static func stats(of folder: URL) -> (count: Int, bytes: Int64) {
+        let urls = (try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles])) ?? []
-        return urls.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let bytes = urls.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        return (urls.count, bytes)
     }
 }
 
 enum Zipper {
+    /// .zip des seuls fichiers du scan (modèles, cotes, rapport), sans les dossiers de photos.
+    static func zipTopLevel(folder: URL) throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("staging_" + UUID().uuidString, isDirectory: true)
+        let staging = root.appendingPathComponent(folder.lastPathComponent, isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for f in ScanStore.files(in: folder) {
+            try FileManager.default.copyItem(at: f, to: staging.appendingPathComponent(f.lastPathComponent))
+        }
+        return try zip(folder: staging, name: folder.lastPathComponent)
+    }
+
     /// Crée un .zip du dossier (API système, sans dépendance externe).
-    static func zip(folder: URL) throws -> URL {
+    static func zip(folder: URL, name: String? = nil) throws -> URL {
         var coordinatorError: NSError?
         var copyError: Error?
         var result: URL?
         let dest = FileManager.default.temporaryDirectory
-            .appendingPathComponent(folder.lastPathComponent + ".zip")
+            .appendingPathComponent((name ?? folder.lastPathComponent) + ".zip")
         NSFileCoordinator().coordinate(readingItemAt: folder, options: [.forUploading], error: &coordinatorError) { zipURL in
             do {
                 try? FileManager.default.removeItem(at: dest)

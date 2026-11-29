@@ -3,6 +3,19 @@ import Foundation
 enum ScanKind: String, Codable {
     case room = "piece"
     case mesh = "maillage"
+    case object = "objet"
+}
+
+/// Résultat d'un scan d'objet (photogrammétrie Apple Object Capture).
+struct ObjectSummary: Codable, Hashable {
+    var photoCount: Int
+    var passes: Int?
+    /// Dimensions de la boîte englobante en millimètres [X, Y (hauteur), Z].
+    var sizeMM: [Float]?
+    var vertexCount: Int?
+    var faceCount: Int?
+    /// Niveau de détail utilisé sur l'iPhone ("medium" ou "reduced").
+    var detail: String?
 }
 
 /// Une cote d'un élément (mur, porte, fenêtre, objet). Toutes les valeurs sont en mètres.
@@ -43,6 +56,7 @@ struct ScanInfo: Codable, Hashable {
     var kind: ScanKind
     var room: RoomSummary?
     var mesh: MeshSummary?
+    var object: ObjectSummary? = nil
 }
 
 struct ScanItem: Identifiable, Hashable {
@@ -57,6 +71,7 @@ enum Fmt {
         String(format: "%.\(digits)f", v).replacingOccurrences(of: ".", with: ",")
     }
     static func m(_ v: Float) -> String { num(v) + " m" }
+    static func mm(_ v: Float) -> String { num(v, 1) + " mm" }
     static func m2(_ v: Float) -> String { num(v) + " m²" }
     static func m3(_ v: Float) -> String { num(v) + " m³" }
 

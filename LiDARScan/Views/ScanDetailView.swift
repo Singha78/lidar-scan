@@ -3,13 +3,23 @@ import QuickLook
 import WebKit
 
 struct ScanDetailView: View {
-    let scan: ScanItem
+    @State private var scan: ScanItem
 
     @State private var files: [URL] = []
+    @State private var folders: [URL] = []
     @State private var previewURL: URL?
     @State private var zipURL: URL?
     @State private var zipFailed = false
+    @State private var folderZips: [String: URL] = [:]
+    @State private var zippingFolder: String?
     @State private var planHTML: String?
+    @State private var busyLabel: String?
+    @State private var busyProgress: Double = 0
+    @State private var message: String?
+
+    init(scan: ScanItem) {
+        _scan = State(initialValue: scan)
+    }
 
     var body: some View {
         List {
@@ -49,8 +59,25 @@ struct ScanDetailView: View {
                 }
             }
 
+            if let o = scan.info.object {
+                objectSection(o)
+            }
+
+            if let label = busyLabel {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(label)
+                        ProgressView(value: busyProgress)
+                        Text("Ne quittez pas l'application.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if let message {
+                Section { Text(message).font(.callout) }
+            }
+
             Section("Exporter") {
-                if let usdz = file(named: "modele_3d.usdz") {
+                if let usdz = file(named: "modele.usdz") ?? file(named: "modele_3d.usdz") {
                     Button { previewURL = usdz } label: {
                         Label("Voir le modèle 3D (et en réalité augmentée)", systemImage: "arkit")
                     }
@@ -62,7 +89,7 @@ struct ScanDetailView: View {
                 }
                 if let zip = zipURL {
                     ShareLink(item: zip) {
-                        Label("Partager tout le dossier (.zip)", systemImage: "archivebox")
+                        Label("Partager modèles et cotes (.zip)", systemImage: "archivebox")
                     }
                 } else if zipFailed {
                     Text("Impossible de créer le .zip").foregroundStyle(.red)
@@ -71,6 +98,18 @@ struct ScanDetailView: View {
                         ProgressView()
                         Text("Préparation du .zip…").foregroundStyle(.secondary)
                     }
+                }
+            }
+
+            if !folders.isEmpty {
+                Section {
+                    ForEach(folders, id: \.self) { folder in
+                        folderRow(folder)
+                    }
+                } header: {
+                    Text("Dossiers de photos")
+                } footer: {
+                    Text("Les photos JPEG servent à recalculer l'objet sur PC en plus haute précision (script PC\\reconstruire.ps1).")
                 }
             }
 
@@ -99,7 +138,7 @@ struct ScanDetailView: View {
             } header: {
                 Text("Fichiers")
             } footer: {
-                Text("OBJ/USDZ : Blender, SketchUp, Fusion 360, Visionneuse 3D Windows. DXF : AutoCAD, LibreCAD, FreeCAD (unités en mm). CSV : Excel. rapport.html : navigateur.")
+                Text("STL : Fusion 360, FreeCAD, impression 3D (mm). OBJ/USDZ : Blender, MeshLab, CloudCompare. DXF : AutoCAD, LibreCAD (mm). CSV : Excel. rapport.html : navigateur.")
             }
         }
         .navigationTitle(scan.info.name)
@@ -107,6 +146,124 @@ struct ScanDetailView: View {
         .quickLookPreview($previewURL)
         .task { await load() }
     }
+
+    // MARK: - Objet
+
+    @ViewBuilder
+    private func objectSection(_ o: ObjectSummary) -> some View {
+        Section("Objet") {
+            if let s = o.sizeMM, s.count == 3 {
+                LabeledContent("Longueur (X)", value: Fmt.mm(s[0]))
+                LabeledContent("Profondeur (Z)", value: Fmt.mm(s[2]))
+                LabeledContent("Hauteur (Y)", value: Fmt.mm(s[1]))
+            }
+            LabeledContent("Photos", value: "\(o.photoCount)")
+            if let f = o.faceCount { LabeledContent("Triangles", value: f.formatted()) }
+            if let d = o.detail {
+                LabeledContent("Calcul iPhone", value: d == "medium" ? "qualité moyenne" : "qualité réduite")
+            }
+        }
+        Section {
+            if file(named: "modele_mm.stl") == nil {
+                Button {
+                    Task { await reconstruct() }
+                } label: {
+                    Label("Calculer le modèle 3D sur l'iPhone", systemImage: "cube.transparent")
+                }
+                .disabled(busyLabel != nil)
+            }
+            Button {
+                Task { await exportJPEG() }
+            } label: {
+                Label(folders.contains { $0.lastPathComponent == PhotoExporter.jpegFolderName }
+                      ? "Refaire les photos JPEG pour le PC"
+                      : "Préparer les photos JPEG pour le PC",
+                      systemImage: "photo.stack")
+            }
+            .disabled(busyLabel != nil || o.photoCount == 0)
+        } footer: {
+            Text("Mesurez une cote connue au pied à coulisse pour vérifier la précision réelle du modèle.")
+        }
+    }
+
+    @ViewBuilder
+    private func folderRow(_ folder: URL) -> some View {
+        let name = folder.lastPathComponent
+        let st = ScanStore.stats(of: folder)
+        HStack {
+            Label {
+                VStack(alignment: .leading) {
+                    Text(name)
+                    Text("\(st.count) fichiers · \(ByteCountFormatter.string(fromByteCount: st.bytes, countStyle: .file))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: "folder")
+            }
+            Spacer()
+            if let zip = folderZips[name] {
+                ShareLink(item: zip) { Image(systemName: "square.and.arrow.up") }
+                    .buttonStyle(.borderless)
+            } else if zippingFolder == name {
+                ProgressView()
+            } else {
+                Button("Préparer .zip") {
+                    Task { await zipFolder(folder) }
+                }
+                .buttonStyle(.borderless)
+                .disabled(zippingFolder != nil)
+            }
+        }
+    }
+
+    private func reconstruct() async {
+        busyLabel = "Calcul du modèle 3D…"
+        busyProgress = 0
+        message = nil
+        do {
+            let info = try await ObjectReconstructor.run(folder: scan.folder, checkpoint: nil, info: scan.info) { p, label in
+                busyProgress = p
+                busyLabel = label
+            }
+            scan = ScanItem(folder: scan.folder, info: info)
+            message = "Modèle calculé : modele_mm.stl, modele_mm.obj et modele.usdz."
+        } catch {
+            message = "Échec du calcul : \(error.localizedDescription)"
+        }
+        busyLabel = nil
+        await load()
+    }
+
+    private func exportJPEG() async {
+        busyLabel = "Conversion des photos en JPEG…"
+        busyProgress = 0
+        message = nil
+        let folder = scan.folder
+        do {
+            let n = try await PhotoExporter.exportJPEG(scanFolder: folder) { p in busyProgress = p }
+            message = "\(n) photos JPEG prêtes dans Photos_JPEG. Partagez le dossier ou téléchargez-le via le Wi-Fi."
+            folderZips[PhotoExporter.jpegFolderName] = nil
+        } catch {
+            message = "Échec de la conversion : \(error.localizedDescription)"
+        }
+        busyLabel = nil
+        await load()
+    }
+
+    private func zipFolder(_ folder: URL) async {
+        let name = folder.lastPathComponent
+        zippingFolder = name
+        let zipName = scan.folder.lastPathComponent + "_" + name
+        let task = Task.detached(priority: .utility) { try Zipper.zip(folder: folder, name: zipName) }
+        if let url = try? await task.value {
+            folderZips[name] = url
+        } else {
+            message = "Impossible de créer le .zip de \(name)."
+        }
+        zippingFolder = nil
+    }
+
+    // MARK: - Pièce
 
     @ViewBuilder
     private func dimensionSection(_ title: String, _ items: [Dimension]) -> some View {
@@ -127,7 +284,7 @@ struct ScanDetailView: View {
 
     private func icon(for url: URL) -> String {
         switch url.pathExtension.lowercased() {
-        case "obj": return "cube"
+        case "obj", "stl": return "cube"
         case "usdz": return "arkit"
         case "dxf": return "ruler"
         case "svg": return "map"
@@ -135,12 +292,14 @@ struct ScanDetailView: View {
         case "csv": return "tablecells"
         case "json": return "curlybraces"
         case "mtl": return "paintpalette"
+        case "txt": return "doc.text"
         default: return "doc"
         }
     }
 
     private func load() async {
         files = ScanStore.files(in: scan.folder)
+        folders = ScanStore.subfolders(in: scan.folder)
         let svgURL = scan.folder.appendingPathComponent("plan_cote.svg")
         if let svg = try? String(contentsOf: svgURL, encoding: .utf8) {
             planHTML = """
@@ -150,8 +309,10 @@ struct ScanDetailView: View {
             """
         }
         let folder = scan.folder
+        zipURL = nil
+        zipFailed = false
         do {
-            zipURL = try await Task.detached(priority: .utility) { try Zipper.zip(folder: folder) }.value
+            zipURL = try await Task.detached(priority: .utility) { try Zipper.zipTopLevel(folder: folder) }.value
         } catch {
             zipFailed = true
         }
