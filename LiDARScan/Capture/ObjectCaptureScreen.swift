@@ -38,7 +38,50 @@ final class ObjectScanModel: ObservableObject {
         "objectNotDetected": "Objet non détecté",
     ]
 
+    /// Espace libre sur l'iPhone, en octets.
+    nonisolated static func freeSpace() -> Int64 {
+        let url = URL(fileURLWithPath: NSHomeDirectory())
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+        return Int64(values?.volumeAvailableCapacity ?? 0)
+    }
+
+    /// Object Capture exige environ 4 Go libres avant de démarrer.
+    nonisolated static let requiredSpace: Int64 = 4_000_000_000
+
+    nonisolated static func gigabytes(_ bytes: Int64) -> String {
+        String(format: "%.1f Go", Double(bytes) / 1_000_000_000).replacingOccurrences(of: ".", with: ",")
+    }
+
+    /// Message clair pour chaque erreur Object Capture (au lieu de « error 1 »).
+    static func describe(_ error: Error) -> String {
+        if let e = error as? ObjectCaptureSession.Error {
+            switch e {
+            case .insufficientStorage(requiredBytes: let required):
+                return "Espace de stockage insuffisant : Object Capture demande \(gigabytes(required)) libres "
+                    + "(actuellement \(gigabytes(freeSpace()))). Libérez de l'espace (Réglages › Général › Stockage iPhone) puis réessayez."
+            case .directoryNotEmpty(let url):
+                return "Le dossier de photos n'est pas vide (\(url.lastPathComponent)). Relancez un nouveau scan."
+            case .sensorFailed:
+                return "Erreur d'un capteur (caméra / LiDAR). Fermez les autres apps utilisant la caméra, redémarrez l'iPhone puis réessayez."
+            case .trackingFailed:
+                return "Suivi perdu de façon irrécupérable : plus de lumière, plus de texture autour de l'objet, mouvements plus lents."
+            case .cancelled:
+                return "Capture annulée."
+            default:
+                return String(describing: e)
+            }
+        }
+        return "\(error.localizedDescription) [\(String(describing: error))]"
+    }
+
     func begin(name: String) {
+        let free = Self.freeSpace()
+        if free > 0 && free < Self.requiredSpace {
+            phase = .failed("Espace de stockage insuffisant : Object Capture demande environ \(Self.gigabytes(Self.requiredSpace)) libres, "
+                + "il reste \(Self.gigabytes(free)). Libérez de l'espace (Réglages › Général › Stockage iPhone) puis réessayez.")
+            return
+        }
         do {
             let date = Date()
             let folder = try ScanStore.makeFolder(name: name, date: date)
@@ -102,7 +145,9 @@ final class ObjectScanModel: ObservableObject {
             handleCompleted()
         case .failed(let error):
             stopPolling()
-            phase = .failed("La capture a échoué : \(error.localizedDescription)")
+            // La session est morte : on la retire de l'écran (sinon « deinitialized ObjectCaptureSession »).
+            session = nil
+            phase = .failed("La capture a échoué. \(Self.describe(error))")
         @unknown default:
             break
         }
@@ -356,6 +401,10 @@ struct ObjectTipsView: View {
             List {
                 Section {
                     TextField("Nom de l'objet", text: $name)
+                } footer: {
+                    let free = ObjectScanModel.freeSpace()
+                    Text("Espace libre : \(ObjectScanModel.gigabytes(free)) (≈ 4 Go nécessaires pendant la capture)")
+                        .foregroundStyle(free < ObjectScanModel.requiredSpace ? Color.red : Color.secondary)
                 }
                 Section("1 · Préparer la pièce") {
                     tip("drop.triangle", "Matifiez les surfaces brillantes, chromées, noires ou transparentes : spray de scan (AESUB, s'évapore seul) ou, à défaut, talc / shampoing sec.")
