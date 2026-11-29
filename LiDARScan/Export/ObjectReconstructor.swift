@@ -41,11 +41,10 @@ enum ObjectReconstructor {
         let count = photoCount(in: folder)
         guard count >= 20 else { throw Failure.notEnoughPhotos(count) }
 
-        // Si un essai précédent a planté en qualité moyenne (mémoire), on passe directement en qualité réduite.
+        // Sur iPhone, Apple ne propose que le niveau « reduced » (les niveaux supérieurs sont réservés au Mac).
+        // Pour plus de détail : photos JPEG + reconstruction sur PC.
         let marker = folder.appendingPathComponent(markerName)
-        let previous = (try? String(contentsOf: marker, encoding: .utf8)) ?? ""
-        var levels: [(PhotogrammetrySession.Request.Detail, String)] = [(.medium, "medium"), (.reduced, "reduced")]
-        if previous.contains("medium") { levels.removeFirst() }
+        let levels: [(PhotogrammetrySession.Request.Detail, String)] = [(.reduced, "reduced")]
 
         let usdz = folder.appendingPathComponent("modele.usdz")
         var bounds: BoundingBox?
